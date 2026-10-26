@@ -66,7 +66,7 @@ import { getTasklistUrl } from '../../utils/getTasklistUrl';
  * @param {Element} props.element
  * @param {boolean} props.isConnectionConfigured
  * @param {string} [props.errorBannerTitle='Error']
- * @param {string} props.errorBannerDescription
+ * @param {string} [props.errorBannerDescription]
  * @param {string} props.errorBannerActionLabel
  * @param {Function} [props.onConfigure]
  * @param {string|null} [props.inputError]
