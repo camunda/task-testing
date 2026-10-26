@@ -33,7 +33,7 @@ import {
 import TaskTesting from '../../../lib/components/TaskTesting/TaskTesting';
 
 import { DEFAULT_CONFIG } from '../../../lib/ElementConfig';
-import { TASK_EXECUTION_FINISHED_REASON, POLL_INTERVAL_MS } from '../../../lib/TaskExecution';
+import TaskExecution, { TASK_EXECUTION_FINISHED_REASON, TASK_EXECUTION_STATE, POLL_INTERVAL_MS } from '../../../lib/TaskExecution';
 
 import diagramXML from '../../fixtures/diagram.bpmn';
 import templates from '../../fixtures/elementTemplates.json';
@@ -903,6 +903,93 @@ describe('TaskTesting', function() {
 
   });
 
+
+  describe('host-owned task execution', function() {
+
+    it('should show running state for a run started by the host', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      renderTaskTesting({ api, taskExecution });
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await screen.findByText('Execute');
+
+      // when
+      taskExecution.executeTask(element, {});
+
+      // then
+      await screen.findByText('Cancel');
+      expect(api.deploy).to.have.been.calledOnce;
+    }));
+
+
+    it('should initialise running state from the host execution', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      taskExecution.executeTask(element, {});
+
+      // when
+      renderTaskTesting({ api, taskExecution });
+
+      // then
+      expect(taskExecution.getState()).to.eql(TASK_EXECUTION_STATE.DEPLOYING);
+      await screen.findByText('Cancel');
+    }));
+
+
+    it('should not cancel the host execution on unmount', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const cancelSpy = sinon.spy(taskExecution, 'cancelTaskExecution');
+
+      const { unmount } = renderTaskTesting({ api, taskExecution });
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await screen.findByText('Execute');
+
+      taskExecution.executeTask(element, {});
+
+      // when
+      unmount();
+
+      // then
+      expect(cancelSpy).not.to.have.been.called;
+      expect(taskExecution.getState()).to.eql(TASK_EXECUTION_STATE.DEPLOYING);
+    }));
+
+  });
+
 });
 
 /** @type {TaskTestingAPI} */
@@ -934,7 +1021,8 @@ function renderTaskTesting(props = {}) {
     operateBaseUrl,
     documentationUrl,
     onTaskExecutionStarted = () => {},
-    onTaskExecutionFinished = () => {}
+    onTaskExecutionFinished = () => {},
+    taskExecution
   } = props;
 
   return render(<TaskTesting
@@ -951,6 +1039,7 @@ function renderTaskTesting(props = {}) {
     documentationUrl={ documentationUrl }
     onTaskExecutionStarted={ onTaskExecutionStarted }
     onTaskExecutionFinished={ onTaskExecutionFinished }
+    taskExecution={ taskExecution }
   />);
 }
 

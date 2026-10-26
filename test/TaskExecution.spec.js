@@ -98,6 +98,21 @@ describe('TaskExecution', function() {
   });
 
 
+  it('should return the current state', inject(async function(elementRegistry) {
+
+    // given
+    api.deploy.returns(new Promise(() => {}));
+
+    expect(taskExecution.getState()).to.equal('idle');
+
+    // when
+    taskExecution.executeTask(elementRegistry.get('ServiceTask_1'), {});
+
+    // then
+    expect(taskExecution.getState()).to.equal('deploying');
+  }));
+
+
   it('should execute a task (single poll)', inject(async function(elementRegistry) {
 
     // given

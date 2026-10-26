@@ -43,6 +43,7 @@ function App() {
 | `documentationUrl` | `string` | no | URL for the documentation link |
 | `onTaskExecutionStarted` | `(element) => void` | no | Called when task execution starts |
 | `onTaskExecutionFinished` | `(element, result) => void` | no | Called when task execution ends |
+| `taskExecution` | `TaskExecution` | no | Task execution owned by the host. The panel uses it instead of creating its own, shows runs the host starts on it, and does not cancel it on unmount |
 
 #### `TaskExecutionApi`
 
@@ -90,6 +91,14 @@ Custom tabs and links can be added as children:
   - `render` (function) — Render function receiving `{ output }`, for dynamic content
   - `children` (ReactNode) — Static content (alternative to `render`)
   - `priority` (number, default `1000`) — Higher priority links appear first
+
+#### Named exports
+
+Besides the default `TaskTesting` component, the package exports:
+
+- **`TaskExecution`**: runs a task test, e.g. to pass as `taskExecution` and start runs from the host with `new TaskExecution(injector, api).executeTask(element, variables)`. `getState()` returns the current state
+- **`TASK_EXECUTION_STATE`**, **`TASK_EXECUTION_EVENT`**, **`TASK_EXECUTION_FINISHED_REASON`**: states, events, and finished reasons of a `TaskExecution`
+- **`getElementOutput(result, element, { operateUrl, executionLog, startedAt, finishedAt })`**: maps a finished result to the output the panel shows for the element
 
 [See demo](https://github.com/camunda/task-testing/tree/main/demo)
 

@@ -6,6 +6,7 @@ All notable changes are documented here. We use [semantic versioning](http://sem
 
 ___Note:__ Yet to be released changes appear here._
 
+* `FEAT`: let the host own the task execution through the `taskExecution` prop and export `TaskExecution` and `getElementOutput` ([#109](https://github.com/camunda/task-testing/pull/109))
 * `FIX`: type `errorBannerDescription` as optional ([#109](https://github.com/camunda/task-testing/pull/109))
 
 ## 7.1.0
