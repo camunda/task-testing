@@ -41,9 +41,9 @@ function App() {
 | `operateBaseUrl` | `string` | no | Base URL for Operate links |
 | `tasklistBaseUrl` | `string` | no | Base URL for Tasklist links |
 | `documentationUrl` | `string` | no | URL for the documentation link |
-| `onTaskExecutionStarted` | `(element) => void` | no | Called when task execution starts |
-| `onTaskExecutionFinished` | `(element, result) => void` | no | Called when task execution ends |
-| `taskExecution` | `TaskExecution` | no | Task execution owned by the host. The panel uses it instead of creating its own, shows runs the host starts on it, and does not cancel it on unmount |
+| `onTaskExecutionStarted` | `(element) => void` | no | Called when the user starts task execution from the panel |
+| `onTaskExecutionFinished` | `(element, result) => void` | no | Called when task execution ends. Not called for a host-owned `taskExecution`, see [Host-owned task execution](https://github.com/camunda/task-testing#host-owned-task-execution) |
+| `taskExecution` | `TaskExecution` | no | Task execution owned by the host, see [Host-owned task execution](https://github.com/camunda/task-testing#host-owned-task-execution) |
 
 #### `TaskExecutionApi`
 
@@ -103,6 +103,40 @@ Besides the default `TaskTesting` component, the package exports:
   - `getStartedAt()`: time the run started, in milliseconds
 - **`TASK_EXECUTION_STATE`**, **`TASK_EXECUTION_EVENT`**, **`TASK_EXECUTION_FINISHED_REASON`**: states, events, and finished reasons of a `TaskExecution`
 - **`getElementOutput(result, element, { operateUrl, executionLog, startedAt, finishedAt })`**: maps a finished result to the output the panel shows for the element
+- **`recordElementOutput(taskExecution, { onOutput, getOperateBaseUrl })`**: records the output of every run of a `TaskExecution`, see [Host-owned task execution](https://github.com/camunda/task-testing#host-owned-task-execution). Returns a function that stops recording
+
+#### Host-owned task execution
+
+By default the panel creates its own `TaskExecution`, cancels it on unmount, stores the output of each run in `config`, and calls `onTaskExecutionStarted` and `onTaskExecutionFinished`.
+
+A host that starts runs itself, e.g. while the panel is not mounted, passes its own `TaskExecution` as `taskExecution`. Then:
+
+- The host creates one `TaskExecution` per modeler and passes the same instance on every render. The panel attaches to it, shows the runs started by the host or the user, and does not cancel it on unmount.
+- The host owns the output. The panel does not store output in `config` and does not call `onTaskExecutionFinished`. Attach `recordElementOutput` once, when creating the execution, and pass the recorded output back through `config`. `onOutput(element, output)` is called with `null` when a run starts and with the output when it finishes.
+- The host reads the result of a run from `TASK_EXECUTION_EVENT.FINISHED`, and its log from `getExecutionLog()`. A panel mounted mid-run shows the complete log.
+- As in the default mode, selecting another element in the modeler cancels a running test with reason `'user.selectionChanged'`. Wait for the execution to be idle before starting another run.
+- The host cancels the execution when the modeler is destroyed. The panel only cancels the execution it creates itself.
+
+```js
+import TaskTesting, { TaskExecution, recordElementOutput } from '@camunda/task-testing';
+
+const taskExecution = new TaskExecution(injector, api);
+
+recordElementOutput(taskExecution, {
+  getOperateBaseUrl: () => operateBaseUrl,
+  onOutput: (element, output) => updateConfig(config => ({
+    ...config,
+    output: { ...config.output, [ element.id ]: output }
+  }))
+});
+
+<TaskTesting
+  { ...props }
+  taskExecution={ taskExecution }
+  config={ config }
+  onConfigChanged={ updateConfig }
+/>
+```
 
 [See demo](https://github.com/camunda/task-testing/tree/main/demo)
 

@@ -8,3 +8,5 @@ export {
 } from './TaskExecution';
 
 export { getElementOutput } from './utils/getElementOutput';
+
+export { recordElementOutput } from './recordElementOutput';
