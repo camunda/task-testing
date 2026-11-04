@@ -1171,6 +1171,127 @@ describe('TaskExecution', function() {
   });
 
 
+  describe('execution log', function() {
+
+    function mockSuccessfulRun() {
+      api.deploy.resolves(createDeployResponse());
+      api.startInstance.resolves(createStartInstanceResponse());
+      api.getProcessInstance.resolves(createGetProcessInstanceResponse());
+      api.getProcessInstanceElementInstances.resolves(createGetProcessInstanceElementInstancesResponse());
+      api.getProcessInstanceJobs.resolves(createGetProcessInstanceJobsResponse());
+      api.getProcessInstanceMessageSubscriptions.resolves(createEmptyGetProcessInstanceMessageSubscriptionsResponse());
+      api.getProcessInstanceUserTasks.resolves(createEmptyGetProcessInstanceUserTasksResponse());
+      api.getProcessInstanceVariables.resolves(createGetProcessInstanceVariablesResponse());
+    }
+
+    function getStatuses(taskExecution) {
+      return taskExecution.getExecutionLog()
+        .filter(entry => entry.type === 'status')
+        .map(entry => entry.status);
+    }
+
+
+    it('should be empty before the first run', function() {
+
+      // then
+      expect(taskExecution.getExecutionLog()).to.eql([]);
+      expect(taskExecution.getElement()).to.be.null;
+      expect(taskExecution.getStartedAt()).to.be.null;
+    });
+
+
+    it('should record the complete run', inject(async function(elementRegistry) {
+
+      // given
+      mockSuccessfulRun();
+
+      const element = elementRegistry.get('ServiceTask_1');
+
+      // when
+      taskExecution.executeTask(element, {});
+
+      await clock.tickAsync(POLL_INTERVAL_MS);
+
+      // then
+      expect(finishedSpy).to.have.been.calledOnce;
+      expect(getStatuses(taskExecution)).to.eql([ 'deployed', 'instance-started', 'completed' ]);
+      expect(taskExecution.getElement()).to.equal(element);
+      expect(taskExecution.getStartedAt()).to.equal(0);
+    }));
+
+
+    it('should update the log before emitting events', inject(async function(elementRegistry) {
+
+      // given
+      mockSuccessfulRun();
+
+      const statusesOnEvent = {};
+
+      taskExecution.on(TASK_EXECUTION_EVENT.DEPLOYED, () => {
+        statusesOnEvent.deployed = getStatuses(taskExecution);
+      });
+
+      taskExecution.on(TASK_EXECUTION_EVENT.INSTANCE_STARTED, () => {
+        statusesOnEvent.instanceStarted = getStatuses(taskExecution);
+      });
+
+      taskExecution.on(TASK_EXECUTION_EVENT.FINISHED, () => {
+        statusesOnEvent.finished = getStatuses(taskExecution);
+      });
+
+      // when
+      taskExecution.executeTask(elementRegistry.get('ServiceTask_1'), {});
+
+      await clock.tickAsync(POLL_INTERVAL_MS);
+
+      // then
+      expect(statusesOnEvent).to.eql({
+        deployed: [ 'deployed' ],
+        instanceStarted: [ 'deployed', 'instance-started' ],
+        finished: [ 'deployed', 'instance-started', 'completed' ]
+      });
+    }));
+
+
+    it('should reset the log when the next run starts', inject(async function(elementRegistry) {
+
+      // given
+      mockSuccessfulRun();
+
+      taskExecution.executeTask(elementRegistry.get('ServiceTask_1'), {});
+
+      await clock.tickAsync(POLL_INTERVAL_MS);
+
+      api.deploy.returns(new Promise(() => {}));
+
+      clock.tick(500);
+
+      // when
+      taskExecution.executeTask(elementRegistry.get('ServiceTask_1'), {});
+
+      // then
+      expect(getStatuses(taskExecution)).to.eql([ 'deploying' ]);
+      expect(taskExecution.getStartedAt()).to.equal(POLL_INTERVAL_MS + 500);
+    }));
+
+
+    it('should record a canceled run', inject(async function(elementRegistry) {
+
+      // given
+      api.deploy.returns(new Promise(() => {}));
+
+      taskExecution.executeTask(elementRegistry.get('ServiceTask_1'), {});
+
+      // when
+      taskExecution.cancelTaskExecution();
+
+      // then
+      expect(getStatuses(taskExecution)).to.eql([ 'canceled' ]);
+    }));
+
+  });
+
+
   describe('#getProcessDefinitionKey', function() {
 
     it('should get process definition key from deploy response', function() {

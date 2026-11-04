@@ -988,6 +988,38 @@ describe('TaskTesting', function() {
       expect(taskExecution.getState()).to.eql(TASK_EXECUTION_STATE.DEPLOYING);
     }));
 
+
+    it('should show the complete log of a run started before mounting', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => Promise.resolve(createDeployResponse())),
+        startInstance: sinon.spy(() => Promise.resolve(createStartInstanceResponse())),
+        getProcessInstance: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await taskExecution.executeTask(element, {});
+
+      // when
+      renderTaskTesting({ api, taskExecution, operateBaseUrl: 'https://camunda.com' });
+
+      ( await screen.findByText('Timeline') ).click();
+
+      // then
+      await screen.findByText('Process deployed');
+      expect(screen.getByText('Process instance started')).to.exist;
+      expect(screen.getByText('Open in Operate')).to.exist;
+
+      taskExecution.cancelTaskExecution();
+    }));
+
   });
 
 });

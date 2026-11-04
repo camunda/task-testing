@@ -96,7 +96,11 @@ Custom tabs and links can be added as children:
 
 Besides the default `TaskTesting` component, the package exports:
 
-- **`TaskExecution`**: runs a task test, e.g. to pass as `taskExecution` and start runs from the host with `new TaskExecution(injector, api).executeTask(element, variables)`. `getState()` returns the current state
+- **`TaskExecution`**: runs a task test, e.g. to pass as `taskExecution` and start runs from the host with `new TaskExecution(injector, api).executeTask(element, variables)`. It keeps the state of the current or last run, whether a panel shows it or not:
+  - `getState()`: current state, one of `TASK_EXECUTION_STATE`
+  - `getExecutionLog()`: log entries of the run, complete from its start; updated before each event is emitted
+  - `getElement()`: element the run tests
+  - `getStartedAt()`: time the run started, in milliseconds
 - **`TASK_EXECUTION_STATE`**, **`TASK_EXECUTION_EVENT`**, **`TASK_EXECUTION_FINISHED_REASON`**: states, events, and finished reasons of a `TaskExecution`
 - **`getElementOutput(result, element, { operateUrl, executionLog, startedAt, finishedAt })`**: maps a finished result to the output the panel shows for the element
 
