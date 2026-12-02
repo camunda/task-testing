@@ -6,6 +6,11 @@ All notable changes are documented here. We use [semantic versioning](http://sem
 
 ___Note:__ Yet to be released changes appear here._
 
+* `FEAT`: let the host own the task execution through the `taskExecution` prop and export `TaskExecution` and `getElementOutput` ([#109](https://github.com/camunda/task-testing/pull/109))
+* `FEAT`: keep the execution log with the `TaskExecution` and expose it through `getExecutionLog()`, `getElement()` and `getStartedAt()`, so a panel attached mid-run shows the complete log ([#109](https://github.com/camunda/task-testing/pull/109))
+* `FEAT`: let the host own the output of a host-owned `taskExecution` with `recordElementOutput`; the panel no longer stores its output or calls `onTaskExecutionFinished` for it ([#109](https://github.com/camunda/task-testing/pull/109))
+* `FIX`: type `errorBannerDescription` as optional ([#109](https://github.com/camunda/task-testing/pull/109))
+
 ## 7.1.0
 
 * `FEAT`: rename user-facing copy from testing to _Validate_. The button reads _Execute_ / _Cancel_ instead of _Run test_ / _Stop test_, and results read _Execution completed_, _Execution failed_, _Execution canceled_ ([#103](https://github.com/camunda/task-testing/issues/103))

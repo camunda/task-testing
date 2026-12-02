@@ -4,6 +4,8 @@
  * } from '../../../lib/types';
  */
 
+import { useEffect, useState } from 'react';
+
 import { render, screen, waitFor } from '@testing-library/react';
 
 import { CloudElementTemplatesPropertiesProviderModule } from 'bpmn-js-element-templates';
@@ -32,8 +34,14 @@ import {
 
 import TaskTesting from '../../../lib/components/TaskTesting/TaskTesting';
 
-import { DEFAULT_CONFIG } from '../../../lib/ElementConfig';
-import { TASK_EXECUTION_FINISHED_REASON, POLL_INTERVAL_MS } from '../../../lib/TaskExecution';
+import { DEFAULT_CONFIG, ElementConfig } from '../../../lib/ElementConfig';
+import TaskExecution, {
+  TASK_EXECUTION_EVENT,
+  TASK_EXECUTION_FINISHED_REASON,
+  TASK_EXECUTION_STATE,
+  POLL_INTERVAL_MS
+} from '../../../lib/TaskExecution';
+import { recordElementOutput } from '../../../lib/recordElementOutput';
 
 import diagramXML from '../../fixtures/diagram.bpmn';
 import templates from '../../fixtures/elementTemplates.json';
@@ -531,6 +539,47 @@ describe('TaskTesting', function() {
     }));
 
 
+    it('should record the output before calling onTaskExecutionFinished', inject(async function(elementRegistry, selection) {
+
+      // given
+      clock = getClock();
+
+      const onConfigChanged = sinon.spy();
+      const onTaskExecutionFinished = sinon.spy();
+
+      renderTaskTesting({
+        operateBaseUrl: 'https://camunda.com',
+        onConfigChanged,
+        onTaskExecutionFinished,
+        api: createSuccessfulApi()
+      });
+
+      selection.select(elementRegistry.get('ServiceTask_3'));
+
+      const button = await screen.findByTestId('test-task-btn');
+
+      // when
+      button.click();
+
+      await clock.tickAsync(POLL_INTERVAL_MS);
+
+      // then
+      const outputCalls = onConfigChanged.getCalls().filter(call => 'ServiceTask_3' in call.args[0].output);
+
+      expect(outputCalls).to.have.length(2);
+      expect(outputCalls[0].args[0].output.ServiceTask_3).to.be.null;
+
+      const output = outputCalls[1].args[0].output.ServiceTask_3;
+
+      expect(output).to.include({ success: true });
+      expect(output.operateUrl).to.match(/^https:\/\/camunda\.com\/processes\//);
+      expect(output.executionLog).not.to.be.empty;
+
+      expect(onTaskExecutionFinished).to.have.been.calledOnce;
+      expect(outputCalls[1].calledBefore(onTaskExecutionFinished.firstCall)).to.be.true;
+    }));
+
+
     it('should call onTaskExecutionFinished when task execution finishes with incident', inject(async function(elementRegistry, selection) {
 
       // given
@@ -903,6 +952,287 @@ describe('TaskTesting', function() {
 
   });
 
+
+  describe('host-owned task execution', function() {
+
+    it('should show running state for a run started by the host', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      renderTaskTesting({ api, taskExecution });
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await screen.findByText('Execute');
+
+      // when
+      taskExecution.executeTask(element, {});
+
+      // then
+      await screen.findByText('Cancel');
+      expect(api.deploy).to.have.been.calledOnce;
+    }));
+
+
+    it('should initialise running state from the host execution', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      taskExecution.executeTask(element, {});
+
+      // when
+      renderTaskTesting({ api, taskExecution });
+
+      // then
+      expect(taskExecution.getState()).to.eql(TASK_EXECUTION_STATE.DEPLOYING);
+      await screen.findByText('Cancel');
+    }));
+
+
+    it('should not cancel the host execution on unmount', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const cancelSpy = sinon.spy(taskExecution, 'cancelTaskExecution');
+
+      const { unmount } = renderTaskTesting({ api, taskExecution });
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await screen.findByText('Execute');
+
+      taskExecution.executeTask(element, {});
+
+      // when
+      unmount();
+
+      // then
+      expect(cancelSpy).not.to.have.been.called;
+      expect(taskExecution.getState()).to.eql(TASK_EXECUTION_STATE.DEPLOYING);
+    }));
+
+
+    it('should show the complete log of a run started before mounting', inject(async function(elementRegistry, selection, injector) {
+
+      // given
+      const api = {
+        ...DEFAULT_API,
+        deploy: sinon.spy(() => Promise.resolve(createDeployResponse())),
+        startInstance: sinon.spy(() => Promise.resolve(createStartInstanceResponse())),
+        getProcessInstance: sinon.spy(() => new Promise(() => {}))
+      };
+
+      const taskExecution = new TaskExecution(injector, api);
+
+      const element = elementRegistry.get('ServiceTask_3');
+
+      selection.select(element);
+
+      await taskExecution.executeTask(element, {});
+
+      // when
+      renderTaskTesting({ api, taskExecution, operateBaseUrl: 'https://camunda.com' });
+
+      (await screen.findByText('Timeline')).click();
+
+      // then
+      await screen.findByText('Process deployed');
+      expect(screen.getByText('Process instance started')).to.exist;
+      expect(screen.getByText('Open in Operate')).to.exist;
+
+      taskExecution.cancelTaskExecution();
+    }));
+
+
+    describe('output', function() {
+
+      let clock;
+
+      afterEach(function() {
+        clock?.restore();
+        clock = null;
+      });
+
+
+      it('should show the output of a run that finished before mounting', inject(async function(elementRegistry, selection, injector) {
+
+        // given
+        clock = getClock();
+
+        const api = createSuccessfulApi();
+
+        const taskExecution = new TaskExecution(injector, api);
+
+        let config = DEFAULT_CONFIG;
+
+        recordElementOutput(taskExecution, {
+          onOutput: (element, output) => {
+            config = { ...config, output: { ...config.output, [ element.id ]: output } };
+          }
+        });
+
+        const element = elementRegistry.get('ServiceTask_3');
+
+        selection.select(element);
+
+        taskExecution.executeTask(element, {});
+
+        await clock.tickAsync(POLL_INTERVAL_MS);
+
+        // when
+        renderTaskTesting({ api, taskExecution, config });
+
+        // then
+        await screen.findByText('Execution completed');
+        expect(config.output.ServiceTask_3.executionLog).to.eql(taskExecution.getExecutionLog());
+        expect(screen.getByText(`${ taskExecution.getExecutionLog().length } events`)).to.exist;
+      }));
+
+
+      it('should show the output the host records, recorded once', inject(async function(elementRegistry, selection, injector) {
+
+        // given
+        clock = getClock();
+
+        const api = createSuccessfulApi();
+
+        const taskExecution = new TaskExecution(injector, api);
+
+        const onOutput = sinon.spy();
+        const onTaskExecutionFinished = sinon.spy();
+
+        const setOutputSpy = sinon.spy(ElementConfig.prototype, 'setOutputConfigForElement');
+
+        render(<HostTaskTesting
+          api={ api }
+          taskExecution={ taskExecution }
+          onOutput={ onOutput }
+          onTaskExecutionFinished={ onTaskExecutionFinished }
+        />);
+
+        const element = elementRegistry.get('ServiceTask_3');
+
+        selection.select(element);
+
+        await screen.findByText('Execute');
+
+        // when
+        taskExecution.executeTask(element, {});
+
+        await clock.tickAsync(POLL_INTERVAL_MS);
+
+        // then
+        await screen.findByText('Execution completed');
+
+        expect(onOutput).to.have.been.calledTwice;
+        expect(onOutput.firstCall).to.have.been.calledWith(element, null);
+        expect(onOutput.secondCall.args[1]).to.include({ success: true });
+
+        expect(setOutputSpy).not.to.have.been.called;
+        expect(onTaskExecutionFinished).not.to.have.been.called;
+
+        setOutputSpy.restore();
+      }));
+
+
+      it('should not record the output of a run the user starts', inject(async function(elementRegistry, selection, injector) {
+
+        // given
+        clock = getClock();
+
+        const api = createSuccessfulApi();
+
+        const taskExecution = new TaskExecution(injector, api);
+
+        const onOutput = sinon.spy();
+        const onTaskExecutionStarted = sinon.spy();
+        const onTaskExecutionFinished = sinon.spy();
+
+        const setOutputSpy = sinon.spy(ElementConfig.prototype, 'setOutputConfigForElement');
+
+        render(<HostTaskTesting
+          api={ api }
+          taskExecution={ taskExecution }
+          onOutput={ onOutput }
+          onTaskExecutionStarted={ onTaskExecutionStarted }
+          onTaskExecutionFinished={ onTaskExecutionFinished }
+        />);
+
+        selection.select(elementRegistry.get('ServiceTask_3'));
+
+        const button = await screen.findByTestId('test-task-btn');
+
+        // when
+        button.click();
+
+        await clock.tickAsync(POLL_INTERVAL_MS);
+
+        // then
+        await screen.findByText('Execution completed');
+
+        expect(onTaskExecutionStarted).to.have.been.calledOnce;
+        expect(onOutput).to.have.been.calledTwice;
+        expect(setOutputSpy).not.to.have.been.called;
+        expect(onTaskExecutionFinished).not.to.have.been.called;
+
+        setOutputSpy.restore();
+      }));
+
+
+      it('should keep a host run going while no element is selected', inject(async function(elementRegistry, injector) {
+
+        // given
+        clock = getClock();
+
+        const api = createSuccessfulApi();
+
+        const taskExecution = new TaskExecution(injector, api);
+
+        const finishedSpy = sinon.spy();
+
+        taskExecution.on(TASK_EXECUTION_EVENT.FINISHED, finishedSpy);
+
+        renderTaskTesting({ api, taskExecution });
+
+        // when
+        taskExecution.executeTask(elementRegistry.get('ServiceTask_3'), {});
+
+        await clock.tickAsync(POLL_INTERVAL_MS);
+
+        // then
+        expect(finishedSpy).to.have.been.calledOnceWith(sinon.match({ success: true }));
+      }));
+
+    });
+
+  });
+
 });
 
 /** @type {TaskTestingAPI} */
@@ -934,7 +1264,8 @@ function renderTaskTesting(props = {}) {
     operateBaseUrl,
     documentationUrl,
     onTaskExecutionStarted = () => {},
-    onTaskExecutionFinished = () => {}
+    onTaskExecutionFinished = () => {},
+    taskExecution
   } = props;
 
   return render(<TaskTesting
@@ -951,7 +1282,56 @@ function renderTaskTesting(props = {}) {
     documentationUrl={ documentationUrl }
     onTaskExecutionStarted={ onTaskExecutionStarted }
     onTaskExecutionFinished={ onTaskExecutionFinished }
+    taskExecution={ taskExecution }
   />);
+}
+
+/**
+ * Host that owns the task execution and the config, recording output with
+ * `recordElementOutput`.
+ */
+function HostTaskTesting({ api, taskExecution, onOutput, ...props }) {
+  const [ config, setConfig ] = useState(DEFAULT_CONFIG);
+
+  useEffect(() => recordElementOutput(taskExecution, {
+    onOutput: (element, output) => {
+      onOutput(element, output);
+
+      setConfig(config => ({ ...config, output: { ...config.output, [ element.id ]: output } }));
+    }
+  }), [ taskExecution, onOutput ]);
+
+  return <TaskTesting
+    { ...props }
+    injector={ getModeler().get('injector') }
+    api={ api }
+    config={ config }
+    onConfigChanged={ setConfig }
+    taskExecution={ taskExecution }
+  />;
+}
+
+function createSuccessfulApi() {
+  return {
+    deploy: sinon.spy(() => Promise.resolve(createDeployResponse())),
+    getChildProcessInstances: sinon.spy(() => Promise.resolve(createGetChildProcessInstancesResponse())),
+    getProcessInstance: sinon.spy(() => Promise.resolve(createGetProcessInstanceResponse({
+      response: {
+        items: [ createProcessInstanceDetails({ state: 'TERMINATED' }) ]
+      }
+    }))),
+    getProcessInstanceElementInstances: sinon.spy(() => Promise.resolve(createGetProcessInstanceElementInstancesResponse({
+      response: {
+        items: [ createElementInstanceDetails({ elementId: 'ServiceTask_3', state: 'COMPLETED' }) ]
+      }
+    }))),
+    getProcessInstanceIncident: sinon.spy(() => Promise.resolve(createGetProcessInstanceIncidentResponse())),
+    getProcessInstanceJobs: sinon.spy(() => Promise.resolve(createGetProcessInstanceJobsResponse())),
+    getProcessInstanceMessageSubscriptions: sinon.spy(() => Promise.resolve(createGetProcessInstanceMessageSubscriptionsResponse())),
+    getProcessInstanceUserTasks: sinon.spy(() => Promise.resolve(createGetProcessInstanceUserTasksResponse())),
+    getProcessInstanceVariables: sinon.spy(() => Promise.resolve(createGetProcessInstanceVariablesResponse())),
+    startInstance: sinon.spy(() => Promise.resolve(createStartInstanceResponse()))
+  };
 }
 
 function getClock() {

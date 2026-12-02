@@ -5,8 +5,7 @@ module.exports = {
   output: {
     filename: 'index.js',
     library: {
-      type: 'module',
-      export: 'default'
+      type: 'module'
     },
     clean: true
   },
