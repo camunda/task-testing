@@ -16,6 +16,8 @@
     flex: 1;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
+    padding-inline: 24px;
   }
 
   // a card like the run card above it, so the two sections read as siblings
